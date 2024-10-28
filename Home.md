@@ -74,10 +74,12 @@ std::string LocationDD::decimalToDMS(double decimal, const std::string& positive
     int minutes = static_cast<int>(fractionalPart * 60);
     double seconds = (fractionalPart * 60 - minutes) * 60;
 
-    std::ostringstream oss;
-    oss << std::abs(degrees) << "° " << minutes << "' " << seconds << "\" " << ((decimal >= 0) ? positive : negative);
+    std::string dStr = std::to_string(std::abs(degrees)) + "° ";
+    std::string mStr = std::to_string(minutes) + "' ";
+    std::string sStr = std::to_string(seconds) + "\" ";
 
-    return oss.str();
+    std::string direction = (decimal >= 0) ? positive : negative;
+    return dStr + mStr + sStr + direction;
 }
 #pragma once
 #include "location.h"
