@@ -159,3 +159,57 @@ int main(int argc, char* argv[]) {
     delete location;
     return 0;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+bool isWithinRange(double value, bool isLatitude) {
+    return isLatitude ? (value >= -90.0 && value <= 90.0) : (value >= -180.0 && value <= 180.0);
+}
+
+// Updated detectFormat function with format detection and range validation
+Location* detectFormat(const std::string& lat, const std::string& lon) {
+    // Regular expression to match DMS format (e.g., "12° 34' 56.7\" N")
+    std::regex dmsRegex(R"(\d+°\s*\d+'\s*\d+(\.\d+)?\"\s*[NSWE]?)");
+    
+    bool isLatDMS = std::regex_match(lat, dmsRegex);
+    bool isLonDMS = std::regex_match(lon, dmsRegex);
+
+    if (isLatDMS && isLonDMS) {
+        // If DMS format, parse to decimal for validation
+        LocationDMS latDMS(lat, lon);
+        double latDecimal = latDMS.dmsToDecimal(lat);
+        double lonDecimal = latDMS.dmsToDecimal(lon);
+
+        if (!isWithinRange(latDecimal, true) || !isWithinRange(lonDecimal, false)) {
+            std::cerr << "Error: Latitude must be between -90° and +90°; Longitude must be between -180° and +180°." << std::endl;
+            exit(1);
+        }
+        
+        return new LocationDMS(lat, lon);
+    }
+
+    try {
+        // Convert strings to decimal values to validate the range
+        double latDecimal = std::stod(lat);
+        double lonDecimal = std::stod(lon);
+
+        if (!isWithinRange(latDecimal, true) || !isWithinRange(lonDecimal, false)) {
+            std::cerr << "Error: Latitude must be between -90 and +90 degrees; Longitude must be between -180 and +180 degrees." << std::endl;
+            exit(1);
+        }
+
+        return new LocationDD(lat, lon);
+    } catch (...) {
+        std::cerr << "Error: Invalid input format. Provide latitude and longitude in either decimal or DMS format." << std::endl;
+        exit(1);
+    }
+}
