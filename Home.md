@@ -19,176 +19,141 @@ DecimalDegree.cpp - Implementation of the DecimalDegree class.
 DMS.cpp - Implementation of the DMS class.
 main.cpp - Main driver file.
 
-#ifndef COORDINATE_H
-#define COORDINATE_H
 
-// Abstract base class for coordinates
-class Coordinate {
-public:
-    virtual void input() = 0;  // Pure virtual function for input
-    virtual void toDecimal() = 0;  // Pure virtual function to convert to decimal
-    virtual void toDMS() = 0;  // Pure virtual function to convert to DMS
-    virtual ~Coordinate() {}  // Virtual destructor for cleanup
-};
-
-#endif // COORDINATE_H
-
-#ifndef DECIMALDEGREE_H
-#define DECIMALDEGREE_H
-
-#include "Coordinate.h"
-
-// Derived class for decimal degrees
-class DecimalDegree : public Coordinate {
-private:
-    double latitude, longitude;
-public:
-    void input() override;
-    void toDMS() override;
-    void toDecimal() override;
-    void convertToDMS(double decimalDegree, const std::string& directionPositive, const std::string& directionNegative);
-};
-
-#endif // DECIMALDEGREE_H
-
-#ifndef DMS_H
-#define DMS_H
-
-#include "Coordinate.h"
+#pragma once
 #include <string>
 
-// Derived class for DMS coordinates
-class DMS : public Coordinate {
-private:
-    int latDegrees, latMinutes, longDegrees, longMinutes;
-    double latSeconds, longSeconds;
-    std::string latDirection, longDirection;
+class Location {
+protected:
+    std::string latitude;
+    std::string longitude;
+    Location(const std::string& lat, const std::string& lon) : latitude(lat), longitude(lon) {}
 public:
-    void input() override;
-    void toDecimal() override;
-    void toDMS() override;
-    double DMS_to_decimal(int degrees, int minutes, double seconds, const std::string& direction);
+    virtual void input() = 0;      
+    virtual void convert() = 0;   
+    virtual ~Location(){};
 };
 
-#endif // DMS_H
 
-#include "DecimalDegree.h"
+#pragma once
+#include "location.h"
+
+class LocationDD : public Location {
+private:
+    std::string decimalToDMS(double decimal, const std::string& positive, const std::string& negative);
+public:
+    LocationDD(const std::string& lat, const std::string& lon);
+    void input() override;
+    void convert() override;
+};
+
+#include "locationDd.h"
 #include <iostream>
 #include <cmath>
+#include <sstream>
 
-// Input function for decimal degrees
-void DecimalDegree::input() {
-    std::cout << "Enter latitude in decimal degrees: ";
-    std::cin >> latitude;
-    std::cout << "Enter longitude in decimal degrees: ";
-    std::cin >> longitude;
+LocationDD::LocationDD(const std::string& lat, const std::string& lon) : Location(lat, lon) {}
+
+void LocationDD::input() {
+    std::cout << "Input is in Decimal Degrees format: " << latitude << ", " << longitude << std::endl;
 }
 
-// Convert to DMS and print
-void DecimalDegree::toDMS() {
-    std::cout << "Latitude (DMS): ";
-    convertToDMS(latitude, "N", "S");
-    std::cout << "Longitude (DMS): ";
-    convertToDMS(longitude, "E", "W");
+void LocationDD::convert() {
+    std::cout << "Converting Decimal Degrees to DMS..." << std::endl;
+
+    std::string latDMS = decimalToDMS(std::stod(latitude), "N", "S");
+    std::string lonDMS = decimalToDMS(std::stod(longitude), "E", "W");
+
+    std::cout << "Converted Latitude: " << latDMS << "\n";
+    std::cout << "Converted Longitude: " << lonDMS << "\n";
 }
 
-// Print in decimal (no conversion needed)
-void DecimalDegree::toDecimal() {
-    std::cout << "Latitude (Decimal): " << latitude << std::endl;
-    std::cout << "Longitude (Decimal): " << longitude << std::endl;
+std::string LocationDD::decimalToDMS(double decimal, const std::string& positive, const std::string& negative) {
+    int degrees = static_cast<int>(decimal);
+    double fractionalPart = std::abs(decimal - degrees);
+    int minutes = static_cast<int>(fractionalPart * 60);
+    double seconds = (fractionalPart * 60 - minutes) * 60;
+
+    std::ostringstream oss;
+    oss << std::abs(degrees) << "° " << minutes << "' " << seconds << "\" " << ((decimal >= 0) ? positive : negative);
+
+    return oss.str();
 }
+#pragma once
+#include "location.h"
 
-// Helper function to convert decimal to DMS format
-void DecimalDegree::convertToDMS(double decimalDegree, const std::string& directionPositive, const std::string& directionNegative) {
-    int degrees = static_cast<int>(decimalDegree);  // Integer part
-    double fractionalPart = std::abs(decimalDegree - degrees);
-    int minutes = static_cast<int>(fractionalPart * 60);  // Minutes
-    double seconds = (fractionalPart * 60 - minutes) * 60;  // Seconds
+class LocationDMS : public Location {
+private:
+    double dmsToDecimal(const std::string& dms);
+public:
+    LocationDMS(const std::string& lat, const std::string& lon);
+    void input() override;
+    void convert() override;
+};
 
-    std::string direction = (decimalDegree >= 0) ? directionPositive : directionNegative;
-
-    std::cout << std::abs(degrees) << "° " << minutes << "' " << seconds << "\" " << direction << std::endl;
-}
-
-#include "DMS.h"
+#include "locationDms.h"
 #include <iostream>
+#include <sstream>
 #include <cmath>
 
-// Input function for DMS values
-void DMS::input() {
-    std::cout << "Enter latitude (degrees minutes seconds direction [N/S]): ";
-    std::cin >> latDegrees >> latMinutes >> latSeconds >> latDirection;
-    std::cout << "Enter longitude (degrees minutes seconds direction [E/W]): ";
-    std::cin >> longDegrees >> longMinutes >> longSeconds >> longDirection;
+LocationDMS::LocationDMS(const std::string& lat, const std::string& lon) : Location(lat, lon) {}
+
+void LocationDMS::input() {
+    std::cout << "Input is in DMS format: " << latitude << ", " << longitude << std::endl;
 }
 
-// Convert DMS to decimal and print
-void DMS::toDecimal() {
-    double decimalLat = DMS_to_decimal(latDegrees, latMinutes, latSeconds, latDirection);
-    double decimalLong = DMS_to_decimal(longDegrees, longMinutes, longSeconds, longDirection);
+void LocationDMS::convert() {
+    std::cout << "Converting DMS to Decimal Degrees..." << std::endl;
 
-    std::cout << "Latitude (Decimal): " << decimalLat << std::endl;
-    std::cout << "Longitude (Decimal): " << decimalLong << std::endl;
+    double latDecimal = dmsToDecimal(latitude);
+    double lonDecimal = dmsToDecimal(longitude);
+
+    std::cout << "Converted Latitude: " << latDecimal << "\n";
+    std::cout << "Converted Longitude: " << lonDecimal << "\n";
 }
 
-// Print DMS format (no conversion needed)
-void DMS::toDMS() {
-    std::cout << "Latitude (DMS): " << latDegrees << "° " << latMinutes << "' " << latSeconds << "\" " << latDirection << std::endl;
-    std::cout << "Longitude (DMS): " << longDegrees << "° " << longMinutes << "' " << longSeconds << "\" " << longDirection << std::endl;
-}
+double LocationDMS::dmsToDecimal(const std::string& dms) {
+    int degrees, minutes;
+    double seconds;
+    char direction;
 
-// Helper function to convert DMS to decimal degrees
-double DMS::DMS_to_decimal(int degrees, int minutes, double seconds, const std::string& direction) {
-    double decimal = std::abs(degrees) + (minutes / 60.0) + (seconds / 3600.0);
-    if (direction == "S" || direction == "W") {
+    std::istringstream iss(dms);
+    iss >> degrees >> direction >> minutes >> direction >> seconds >> direction;
+
+    double decimal = degrees + (minutes / 60.0) + (seconds / 3600.0);
+    if (direction == 'S' || direction == 'W') {
         decimal = -decimal;
     }
+
     return decimal;
 }
 
 #include <iostream>
-#include "Coordinate.h"
-#include "DecimalDegree.h"
-#include "DMS.h"
+#include <string>
+#include "locationDms.h"
+#include "locationDd.h"
 
-int main() {
-    Coordinate* coordinate = nullptr;
-    int choice;
+Location* detectFormat(const std::string& lat, const std::string& lon) {
+    if (lat.find("deg") != std::string::npos || lon.find("deg") != std::string::npos) {
+        return new LocationDMS(lat, lon);
+    }
+    return new LocationDD(lat, lon);
+}
 
-    std::cout << "Choose input format: " << std::endl;
-    std::cout << "1. Decimal Degrees" << std::endl;
-    std::cout << "2. Degrees Minutes Seconds (DMS)" << std::endl;
-    std::cin >> choice;
-
-    if (choice == 1) {
-        coordinate = new DecimalDegree();  // Create DecimalDegree object
-    } else if (choice == 2) {
-        coordinate = new DMS();  // Create DMS object
-    } else {
-        std::cout << "Invalid choice." << std::endl;
+int main(int argc, char* argv[]) {
+    if (argc != 3) {
+        std::cerr << "Usage: " << argv[0] << " <latitude> <longitude>" << std::endl;
         return 1;
     }
 
-    // Input the values
-    coordinate->input();
+    std::string latitude = argv[1];
+    std::string longitude = argv[2];
 
-    // Convert to the desired output format
-    int convertChoice;
-    std::cout << "Convert to: " << std::endl;
-    std::cout << "1. Decimal Degrees" << std::endl;
-    std::cout << "2. Degrees Minutes Seconds (DMS)" << std::endl;
-    std::cin >> convertChoice;
+    Location* location = detectFormat(latitude, longitude);
 
-    if (convertChoice == 1) {
-        coordinate->toDecimal();
-    } else if (convertChoice == 2) {
-        coordinate->toDMS();
-    } else {
-        std::cout << "Invalid conversion choice." << std::endl;
-    }
+    location->input();
+    location->convert();
 
-    // Clean up dynamically allocated memory
-    delete coordinate;
-
+    delete location;
     return 0;
 }
