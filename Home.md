@@ -1,200 +1,154 @@
-#pragma once
+\
+```cpp
+#ifndef SOCKET_H
+#define SOCKET_H
 #include <string>
-#include <regex>
-#include <iostream>
-
-class Location {
-public:
-    Location() = default;
-    virtual ~Location() = default;
-
-    // Factory method to create Location instances based on the input format
-    static Location* create(const std::string& lat, const std::string& lon);
-    
-    // Method to perform conversion, calls the protected convert() method
-    void performConversion() { convert(); }
-
+#include <netinet/in.h>
+#include <mavlink.h> // MAVLink header from c_library_v2
+class Socket {
 protected:
-    enum LocationType {
-        DegreeDecimal = 1,
-        DMS = 2
-    } input_type = DegreeDecimal;
+    int sockfd;
+    struct sockaddr_in addr;
+    std::string signing_key;
+    void signMessage(mavlink_message_t &message);
+public:
+    Socket(const std::string &ip, int port, const std::string &key);
+    virtual ~Socket();
 
-    // Pure virtual function for conversion to be defined in derived classes
-    virtual void convert() = 0;
+    virtual void connectSocket() = 0;
 
-    // Static function to check the input format
-    static void checkInputFormat(const std::string& lat, const std::string& lon);
+    int getSocket() const { return sockfd; }
+    const sockaddr_in& getAddress() const { return addr; }
+};
+#endif
+//socket.cpp
+#include "Socket.h"
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <iostream>
+
+Socket::Socket(const std::string &ip, int port, const std::string &key) : signing_key(key) {
+    sockfd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sockfd < 0) {
+        std::cerr << "Failed to create socket." << std::endl;
+        exit(EXIT_FAILURE);
+    }
+
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    inet_pton(AF_INET, ip.c_str(), &addr.sin_addr);
+}
+
+Socket::~Socket() {
+    close(sockfd);
+}
+
+void Socket::signMessage(mavlink_message_t &message) {
+    message.signature[0] = signing_key[0];
+    std::cout << "Message signed." << std::endl;
+}
+//Sender.h
+#ifndef SENDER_H
+#define SENDER_H
+
+#include "Socket.h"
+
+class Sender : public Socket {
+public:
+    Sender(const std::string &ip, int port, const std::string &key);
+    void connectSocket() override;
+    void sendMessage(const mavlink_message_t &message);
 };
 
+#endif // SENDER_H
+//sender.cpp
+#include "Sender.h"
+#include <iostream>
 
-#include "location.h"
-#include "locationDd.h"
-#include "locationDms.h"
+Sender::Sender(const std::string &ip, int port, const std::string &key) : Socket(ip, port, key) {}
 
-// Create method to determine the format and instantiate the appropriate class
-Location* Location::create(const std::string& lat, const std::string& lon) {
-    checkInputFormat(lat, lon); // Validate input format
+void Sender::connectSocket() {
+    std::cout << "Sender connected to socket." << std::endl;
+}
 
-    // Determine if the input is in Decimal Degrees or DMS format
-    if (std::regex_match(lat, std::regex("^-?\\d+\\.\\d+$")) && std::regex_match(lon, std::regex("^-?\\d+\\.\\d+$"))) {
-        return new LocationDD(lat, lon); // Decimal Degrees format
+void Sender::sendMessage(const mavlink_message_t &message) {
+    mavlink_message_t signed_message = message;
+    signMessage(signed_message);
+
+    uint8_t buffer[MAVLINK_MAX_PACKET_LEN];
+    int len = mavlink_msg_to_send_buffer(buffer, &signed_message);
+
+    if (sendto(sockfd, buffer, len, 0, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
+        std::cerr << "Failed to send message." << std::endl;
     } else {
-        return new LocationDMS(lat, lon); // DMS format
+        std::cout << "Message sent." << std::endl;
     }
 }
+//receiver.h
+#ifndef RECEIVER_H
+#define RECEIVER_H
 
-// Check the input format and throw an exception if invalid
-void Location::checkInputFormat(const std::string& lat, const std::string& lon) {
-    std::regex ddPattern("^-?\\d+\\.\\d+$"); // Regex for Decimal Degrees
-    std::regex dmsPattern(R"(^\d+°\d+'\d+(\.\d+)?\"[NSEW]$)"); // Regex for DMS
+#include "Socket.h"
 
-    if (!(std::regex_match(lat, ddPattern) || std::regex_match(lat, dmsPattern)) || 
-        !(std::regex_match(lon, ddPattern) || std::regex_match(lon, dmsPattern))) {
-        throw std::invalid_argument("Invalid latitude or longitude format.");
-    }
-}
-
-
-#pragma once
-#include "location.h"
-
-class LocationDD : public Location {
+class Receiver : public Socket {
 public:
-    LocationDD(const std::string& lat, const std::string& lon);
-    void convert() override;
-
-private:
-    std::string latitude;
-    std::string longitude;
-    std::string decimalToDMS(double decimal, const std::string& positive, const std::string& negative);
+    Receiver(const std::string &ip, int port, const std::string &key);
+    void connectSocket() override;
+    void receiveMessage();
 };
 
-
-#include "locationDd.h"
-#include <iostream>
-#include <cmath>
-
-LocationDD::LocationDD(const std::string& lat, const std::string& lon) : latitude(lat), longitude(lon) {}
-
-void LocationDD::convert() {
-    std::cout << "Converting Decimal Degrees to DMS..." << std::endl;
-
-    std::string latDMS = decimalToDMS(std::stod(latitude), "N", "S");
-    std::string lonDMS = decimalToDMS(std::stod(longitude), "E", "W");
-
-    std::cout << "Converted Latitude: " << latDMS << "\n";
-    std::cout << "Converted Longitude: " << lonDMS << "\n";
-}
-
-std::string LocationDD::decimalToDMS(double decimal, const std::string& positive, const std::string& negative) {
-    int degrees = static_cast<int>(decimal);
-    double fractionalPart = std::abs(decimal - degrees);
-    int minutes = static_cast<int>(fractionalPart * 60);
-    double seconds = (fractionalPart * 60 - minutes) * 60;
-
-    std::string dStr = std::to_string(std::abs(degrees)) + "° ";
-    std::string mStr = std::to_string(minutes) + "' ";
-    std::string sStr = std::to_string(seconds) + "\" ";
-
-    std::string direction = (decimal >= 0) ? positive : negative;
-    return dStr + mStr + sStr + direction;
-}
-
-
-#pragma once
-#include "location.h"
-
-class LocationDMS : public Location {
-public:
-    LocationDMS(const std::string& lat, const std::string& lon);
-    void convert() override;
-
-private:
-    std::string latitude;
-    std::string longitude;
-    double dmsToDecimal(const std::string& dms);
-};
-
-#include "locationDms.h"
-#include <iostream>
-#include <sstream>
-#include <cmath>
-
-LocationDMS::LocationDMS(const std::string& lat, const std::string& lon) : latitude(lat), longitude(lon) {}
-
-void LocationDMS::convert() {
-    std::cout << "Converting DMS to Decimal Degrees..." << std::endl;
-
-    double latDecimal = dmsToDecimal(latitude);
-    double lonDecimal = dmsToDecimal(longitude);
-
-    std::cout << "Converted Latitude: " << latDecimal << "\n";
-    std::cout << "Converted Longitude: " << lonDecimal << "\n";
-}
-
-double LocationDMS::dmsToDecimal(const std::string& dms) {
- int degrees = 0, minutes = 0;
-    double seconds = 0.0;
-    char direction;
-
-    // Using string literals for special characters
-    std::string degSymbol = "°";
-    std::string minSymbol = "'";
-    std::string secSymbol = "\"";
-
-    // Find the position of degrees, minutes, seconds, and direction
-    size_t degPos = dms.find(degSymbol);
-    size_t minPos = dms.find(minSymbol, degPos);
-    size_t secPos = dms.find(secSymbol, minPos);
-    size_t dirPos = dms.find_last_of("NSEW");
-
-    if (degPos != std::string::npos) {
-        degrees = std::stoi(dms.substr(0, degPos));
-    }
-    if (minPos != std::string::npos) {
-        minutes = std::stoi(dms.substr(degPos + 1, minPos - degPos - 1));
-    }
-    if (secPos != std::string::npos) {
-        seconds = std::stod(dms.substr(minPos + 1, secPos - minPos - 1));
-    }
-    if (dirPos != std::string::npos) {
-        direction = dms[dirPos];  // Get the direction character
-    }
-
-
-    // Calculate the decimal value
-    double decimal = degrees + (minutes / 60.0) + (seconds / 3600.0);
-
-    // Negate if the direction is South or West
-    if (direction == 'S' || direction == 'W') {
-        decimal = -decimal;
-    }
-
-    return decimal;
-}
-
-
-#include "location.h"
+#endif // RECEIVER_H
+//reciver.cpp
+#include "Receiver.h"
 #include <iostream>
 
-int main(int argc, char* argv[]) {
-    if (argc != 3) {
-        std::cerr << "Usage: " << argv[0] << " <latitude> <longitude>" << std::endl;
-        return 1;
-    }
+Receiver::Receiver(const std::string &ip, int port, const std::string &key) : Socket(ip, port, key) {}
 
-    std::string latitude = argv[1];
-    std::string longitude = argv[2];
-
-    try {
-        Location* location = Location::create(latitude, longitude);
-        location->performConversion(); // Perform conversion based on the derived type
-        delete location; // Clean up dynamically allocated memory
-    } catch (const std::invalid_argument& e) {
-        std::cerr << "Error: " << e.what() << std::endl;
-        return 1;
+void Receiver::connectSocket() {
+    if (bind(sockfd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
+        std::cerr << "Failed to bind socket." << std::endl;
+        exit(EXIT_FAILURE);
     }
+    std::cout << "Receiver connected and bound to socket." << std::endl;
+}
+
+void Receiver::receiveMessage() {
+    uint8_t buffer[MAVLINK_MAX_PACKET_LEN];
+    socklen_t addrlen = sizeof(addr);
+    int len = recvfrom(sockfd, buffer, sizeof(buffer), 0, (struct sockaddr*)&addr, &addrlen);
+
+    if (len < 0) {
+        std::cerr << "Failed to receive message." << std::endl;
+    } else {
+        mavlink_message_t message;
+        mavlink_status_t status;
+
+        if (mavlink_parse_char(MAVLINK_COMM_0, buffer[0], &message, &status)) {
+            std::cout << "Message received with ID: " << message.msgid << std::endl;
+        }
+    }
+}
+//main.cpp
+#include "Sender.h"
+#include "Receiver.h"
+
+int main() {
+    std::string ip = "127.0.0.1";
+    int port = 14550;
+    std::string signing_key = "example_key";
+
+    Sender sender(ip, port, signing_key);
+    Receiver receiver(ip, port, signing_key);
+
+    sender.connectSocket();
+    receiver.connectSocket();
+
+    mavlink_message_t message;
+    mavlink_msg_heartbeat_pack(1, 200, &message, MAV_TYPE_QUADROTOR, MAV_AUTOPILOT_GENERIC, MAV_MODE_GUIDED_ARMED, 0, MAV_STATE_ACTIVE);
+
+    sender.sendMessage(message);
+    receiver.receiveMessage();
 
     return 0;
 }
+```
